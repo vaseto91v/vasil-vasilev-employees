@@ -1,103 +1,171 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import React, { useCallback, useState } from "react";
+import { useDropzone } from "react-dropzone";
+import Papa from "papaparse";
+import { FiUpload, FiDownloadCloud } from "react-icons/fi";
+import {
+  RecordRow,
+  ResultRow,
+  processRecords,
+  supportedFormats,
+} from "@/utils/processRecords";
+import EmployeeTable from "@/components/EmployeeTable";
+import ThemeToggle from "@/components/ThemeToggle";
+
+export default function HomePage() {
+  const [resultRows, setResultRows] = useState<ResultRow[]>([]);
+  const [totalDays, setTotalDays] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [dark, setDark] = useState(true);
+
+  const onDrop = useCallback((acceptedFiles: File[]) => {
+    setError(null);
+    const file = acceptedFiles[0];
+    if (!file) return;
+
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: true,
+      complete(results) {
+        if (!Array.isArray(results.data)) {
+          setError("Invalid CSV format.");
+          return;
+        }
+
+        const cleaned = results.data.filter(
+          (row: any) => row.EmpID && row.ProjectID && row.DateFrom
+        ) as RecordRow[];
+
+        if (!cleaned.length) {
+          setError("CSV contains no valid rows.");
+          return;
+        }
+
+        try {
+          const { rows, totalDays } = processRecords(cleaned);
+          setResultRows(rows);
+          setTotalDays(totalDays);
+        } catch (err) {
+          console.error(err);
+          setError("Failed to process the CSV file.");
+        }
+      },
+      error(err) {
+        setError("Failed to parse CSV file.");
+        console.error(err);
+      },
+    });
+  }, []);
+
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+    onDrop,
+    accept: { "text/csv": [".csv"] },
+    multiple: false,
+  });
+
+  const downloadCSV = () => {
+    if (!resultRows.length) return;
+
+    const csv = Papa.unparse(resultRows);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "employee-pairs.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    <>
+      <ThemeToggle onToggle={(isDark) => setDark(isDark)} />
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
+      <main
+        className={`min-h-screen transition-colors font-sans ${
+          dark ? "bg-[#0e0e10] text-gray-100" : "bg-white text-black"
+        } p-4 md:p-8`}
+      >
+        {dark ? (
+          <div className="max-w-6xl mx-auto shadow-lg rounded-lg p-6 md:p-10 space-y-6 bg-white dark:bg-[#1c1c1f]">
+            <div>
+              <h1 className="text-3xl md:text-4xl font-bold text-sky-400">
+                👥 Employee Pair Tracker
+              </h1>
+              <p className="text-gray-600 dark:text-gray-400 mt-2">
+                Upload a CSV to find the pair of employees who worked together
+                the longest across common projects.
+              </p>
+            </div>
+
+            {/* Dropzone */}
+            <div
+              {...getRootProps()}
+              className={`border-2 border-dashed p-6 rounded-lg text-center cursor-pointer transition ${
+                isDragActive
+                  ? "border-sky-500 bg-sky-100 dark:bg-sky-800/30"
+                  : "border-gray-300 bg-gray-50 dark:border-[#2e2e33] dark:bg-[#17171a]"
+              }`}
+            >
+              <input {...getInputProps()} />
+              <p className="text-gray-700 dark:text-gray-300 mb-2">
+                Drag & drop your CSV file here, or click to select
+              </p>
+              <FiUpload className="mx-auto text-3xl text-sky-600 dark:text-sky-400" />
+            </div>
+
+            {/* Supported formats */}
+            <div className="bg-gray-100 dark:bg-[#17171a] p-4 rounded border border-gray-300 dark:border-[#2e2e33] text-sm">
+              <p className="font-semibold mb-2 text-gray-700 dark:text-gray-200">
+                📅 Supported date formats:
+              </p>
+              <ul className="list-disc list-inside text-gray-600 dark:text-gray-400">
+                {supportedFormats.map((format) => (
+                  <li key={format}>{format}</li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Error */}
+            {error && (
+              <div className="bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 border border-red-300 dark:border-red-600 p-4 rounded">
+                ⚠️ {error}
+              </div>
+            )}
+
+            {/* Results */}
+            {resultRows.length > 0 && (
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+                  <h2 className="text-lg font-semibold text-gray-800 dark:text-white">
+                    Total Days Worked Together:{" "}
+                    <span className="text-sky-500">{totalDays}</span>
+                  </h2>
+                  <button
+                    onClick={downloadCSV}
+                    className="flex items-center gap-2 bg-sky-600 hover:bg-sky-700 text-white px-4 py-2 rounded transition"
+                  >
+                    <FiDownloadCloud />
+                    Download CSV
+                  </button>
+                </div>
+
+                <EmployeeTable data={resultRows} />
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-col items-center bg-white justify-center min-h-[50vh] text-center">
+            <img
+              src="/lightmode-joke.png"
+              alt="Bug flying into light"
+              className="w-48 h-48 object-contain mb-4"
             />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
+            <h2 className="text-2xl font-bold mb-2">💡 Turn off the lights</h2>
+            <p className="text-lg text-gray-700">It attracts bugs 😅</p>
+          </div>
+        )}
       </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+    </>
   );
 }
